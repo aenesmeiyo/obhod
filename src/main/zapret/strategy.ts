@@ -23,6 +23,74 @@ const KNOWN_METHODS = [
   'syndata'
 ]
 
+/** zapret 1.x ships winws.exe, zapret2 (2.0.0+) ships winws2.exe. */
+export const ZAPRET_BINARIES = ['winws2.exe', 'winws.exe'] as const
+export type ZapretBinary = (typeof ZAPRET_BINARIES)[number]
+
+export function detectZapretBinary(binDir: string): ZapretBinary | null {
+  for (const name of ZAPRET_BINARIES) {
+    if (existsSync(join(binDir, name))) return name
+  }
+  return null
+}
+
+export interface YoutubeWsConfig {
+  /** Global arguments added right after --wf-udp-out. */
+  options: string
+  /** Separate profile inserted before the strategy profiles. */
+  profile: string
+}
+
+/** Mode -> ClientHello actions, copied from service.bat :youtube_ws_status. */
+const YOUTUBE_WS_MODES: Record<string, { actions: string; extra?: string }> = {
+  'ws-fake': {
+    actions:
+      '--lua-desync=fake:blob=gz:tcp_seq=-10000:tcp_ack=-66000:ip_id=zero:repeats=5 ' +
+      '--lua-desync=multidisorder:pos=1,midsld:ip_id=zero',
+    extra: '--blob=gz:0x00000000'
+  },
+  'ws-disorder': {
+    actions: '--lua-desync=multidisorder:pos=1,midsld-1:ip_id=zero'
+  },
+  'ws-disorder2': {
+    actions: '--lua-desync=multidisorder:pos=1,sld+2,midsld+2,endhost-3:ip_id=zero'
+  }
+}
+
+/**
+ * zapret2 adds a separate YouTube WS profile (googlevideo wssize). It is stored
+ * in utils/youtube_ws.enabled, defaults to ws-disorder when the file is absent
+ * and is disabled for unknown modes, exactly like service.bat does.
+ */
+export function readYoutubeWsConfig(rootDir: string): YoutubeWsConfig {
+  const flag = join(rootDir, 'utils', 'youtube_ws.enabled')
+  // No file: service.bat creates it with ws-disorder. A present but unreadable
+  // or malformed file makes service.bat fall back to disabled.
+  let mode = 'ws-disorder'
+  if (existsSync(flag)) {
+    try {
+      const raw = readFileSync(flag, 'utf8')
+      const match = raw.match(/^\s*mode=([a-z][a-z0-9-]*)\s*$/im)
+      mode = match ? match[1].toLowerCase() : 'disabled'
+    } catch {
+      mode = 'disabled'
+    }
+  }
+  const selected = YOUTUBE_WS_MODES[mode]
+  if (!selected) return { options: '', profile: '' }
+
+  const options =
+    '--wf-tcp-empty=1 --ipcache-hostname=1 ' +
+    '--lua-init=@"..\\lua\\wssize-compensate.lua" --lua-init=@"..\\lua\\wssize-retry.lua"' +
+    (selected.extra ? ` ${selected.extra}` : '')
+  const profile =
+    '--name=GooglevideoWS --filter-tcp=443 --hostlist-domains=googlevideo.com ' +
+    '--payload=all --in-range=-s1 --lua-desync=wssize_first_retry ' +
+    '--lua-desync=wssize_compensate --in-range=x --lua-desync=wssize:wsize=1:scale=1 ' +
+    `--payload=tls_client_hello ${selected.actions} --new`
+  return { options, profile }
+}
+
 function naturalCompare(a: string, b: string): number {
   const key = (value: string): string => value.replace(/(\d+)/g, (digits) => digits.padStart(8, '0'))
   return key(a).localeCompare(key(b), 'ru')
@@ -56,13 +124,16 @@ export function validatePortRanges(input: string): string | null {
   return value
 }
 
-/** Joins misused caret continuations and extracts everything after winws.exe. */
+/** Joins misused caret continuations and extracts everything after winws[2].exe. */
 function extractCommandLine(raw: string): string | null {
   const text = raw.replace(/\r\n/g, '\n').replace(/\r/g, '\n')
   const logical: string[] = []
   let pending = ''
   for (const line of text.split('\n')) {
     const trimmedRight = line.replace(/\s+$/, '')
+    // zapret 2.0.0 puts empty lines between caret continuations. cmd.exe keeps
+    // the continuation alive across them, so they must not end the command.
+    if (pending && trimmedRight === '') continue
     if (/\^\s*$/.test(trimmedRight)) {
       pending += `${trimmedRight.replace(/\s*\^\s*$/, '')} `
       continue
@@ -73,9 +144,9 @@ function extractCommandLine(raw: string): string | null {
   if (pending) logical.push(pending)
 
   for (const line of logical) {
-    const index = line.toLowerCase().indexOf('winws.exe')
-    if (index === -1) continue
-    const after = line.slice(index + 'winws.exe'.length)
+    const match = /winws2?\.exe/i.exec(line)
+    if (!match) continue
+    const after = line.slice(match.index + match[0].length)
     const rest = after.replace(/^"?/, '').trim()
     if (rest) return rest
   }
@@ -107,7 +178,14 @@ function tokenize(input: string): string[] {
 
 function expandVariables(
   input: string,
-  context: { binDir: string; listsDir: string; rootDir: string; game: { tcp: string; udp: string } }
+  context: {
+    binDir: string
+    listsDir: string
+    luaDir: string
+    rootDir: string
+    game: { tcp: string; udp: string }
+    youtube: YoutubeWsConfig
+  }
 ): { value: string; unknown: string[] } {
   const unknown: string[] = []
   const withTrailingSlash = (path: string): string => (path.endsWith('\\') ? path : `${path}\\`)
@@ -117,10 +195,16 @@ function expandVariables(
         return withTrailingSlash(context.binDir)
       case 'LISTS':
         return withTrailingSlash(context.listsDir)
+      case 'LUA':
+        return withTrailingSlash(context.luaDir)
       case 'GAMEFILTERTCP':
         return context.game.tcp
       case 'GAMEFILTERUDP':
         return context.game.udp
+      case 'YOUTUBEWSOPTIONS':
+        return context.youtube.options
+      case 'YOUTUBEWSPROFILE':
+        return context.youtube.profile
       case '~DP0':
         return withTrailingSlash(context.rootDir)
       default:
@@ -142,13 +226,22 @@ function resolvePathToken(token: string, rootDir: string): string {
 
 function describeMethods(args: string[]): string {
   const found = new Set<string>()
+  const add = (value: string): void => {
+    const name = value.trim().toLowerCase()
+    if (name && !found.has(name)) found.add(name)
+  }
   for (const arg of args) {
-    const match = arg.match(/^--dpi-desync=(.+)$/i)
-    if (!match) continue
-    for (const part of match[1].split(',')) {
-      const value = part.trim().toLowerCase()
-      if (!value) continue
-      if (!found.has(value)) found.add(value)
+    const legacy = arg.match(/^--dpi-desync=(.+)$/i)
+    if (legacy) {
+      for (const part of legacy[1].split(',')) add(part)
+      continue
+    }
+    const lua = arg.match(/^--lua-desync=([^:]+)/i)
+    if (lua) {
+      const name = lua[1].trim().toLowerCase()
+      // wssize_* comes from the separate YouTube WS profile and is common to
+      // every strategy, so it would only add noise to the method summary.
+      if (name && !name.startsWith('wssize')) add(name)
     }
   }
   if (found.size === 0) return '—'
@@ -193,17 +286,20 @@ export function parseStrategy(
 
   const commandLine = extractCommandLine(raw)
   if (!commandLine) {
-    result.error = 'В стратегии нет запуска winws.exe'
+    result.error = 'В стратегии нет запуска winws или winws2'
     return result
   }
 
   const binDir = join(rootDir, 'bin')
   const listsDir = join(rootDir, 'lists')
+  const luaDir = join(rootDir, 'lua')
   const expanded = expandVariables(commandLine, {
     binDir,
     listsDir,
+    luaDir,
     rootDir,
-    game: computeGameFilterArgs(gameFilter)
+    game: computeGameFilterArgs(gameFilter),
+    youtube: readYoutubeWsConfig(rootDir)
   })
   if (expanded.unknown.length > 0) {
     result.error = `Неизвестные переменные: ${expanded.unknown.join(', ')}`
@@ -218,12 +314,16 @@ export function parseStrategy(
     result.error = 'Не найдены параметры фильтра'
     return result
   }
-  if (!tokens.some((token) => /^--dpi-desync=/.test(token))) {
+  // zapret 1.x uses --dpi-desync, zapret2 (winws2) uses Lua desync functions.
+  if (
+    !tokens.some((token) => /^--dpi-desync=/.test(token)) &&
+    !tokens.some((token) => /^--lua-desync=/.test(token))
+  ) {
     result.error = 'Не найдены параметры desync'
     return result
   }
-  if (!existsSync(join(binDir, 'winws.exe'))) {
-    result.error = 'winws.exe не найден'
+  if (!detectZapretBinary(binDir)) {
+    result.error = 'winws2.exe / winws.exe не найден'
     return result
   }
 

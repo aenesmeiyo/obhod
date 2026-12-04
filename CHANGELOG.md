@@ -3,6 +3,23 @@
 Все заметные изменения проекта. Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версии — [SemVer](https://semver.org/lang/ru/).
 
+## [1.0.5] — 2026-12-04
+
+### Добавлено
+
+- Поддержка zapret-discord-youtube 2.0.0 на ядре zapret2: приложение находит `winws2.exe`,
+  разбирает Lua-стратегии (`--lua-init`, `--lua-desync`, `--template`, `--import`), подставляет
+  `%LUA%` и профиль YouTube WS из `utils/youtube_ws.enabled`.
+
+### Исправлено
+
+- Установка архива 2.0.0 больше не падает с ошибкой «не найден bin/winws.exe».
+
+### Изменено
+
+- Запуск, остановка и тест стратегий работают с `winws2.exe`; старые версии с `winws.exe`
+  по-прежнему поддерживаются.
+
 ## [1.0.4] — 2026-11-25
 
 ### Добавлено
@@ -84,6 +101,7 @@
 - Тёмный Liquid Glass-интерфейс на glisse.
 - GitHub Actions для сборки установщика и публикации релизов.
 
+[1.0.5]: https://github.com/aenesmeiyo/obhod/releases/tag/v1.0.5
 [1.0.4]: https://github.com/aenesmeiyo/obhod/releases/tag/v1.0.4
 [1.0.3]: https://github.com/aenesmeiyo/obhod/releases/tag/v1.0.3
 [1.0.1]: https://github.com/aenesmeiyo/obhod/releases/tag/v1.0.1

@@ -14,7 +14,7 @@ export interface StrategyInfo {
   file: string
   /** Human readable label without extension and "general" prefix */
   label: string
-  /** Whether the winws.exe command line could be parsed */
+  /** Whether the winws/winws2 command line could be parsed */
   valid: boolean
   /** Short summary of the desync methods used */
   methods: string

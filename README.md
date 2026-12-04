@@ -15,7 +15,7 @@
   </a>
   <img alt="Electron" src="https://img.shields.io/badge/Electron-45-47848F?style=for-the-badge&logo=electron&logoColor=white" />
   <img alt="License" src="https://img.shields.io/badge/License-MIT-blue?style=for-the-badge" />
-  <img alt="Version" src="https://img.shields.io/badge/version-1.0.4-lightgrey?style=for-the-badge" />
+  <img alt="Version" src="https://img.shields.io/badge/version-1.0.5-lightgrey?style=for-the-badge" />
 </p>
 
 <p align="center">
@@ -43,7 +43,7 @@
 | | |
 | --- | --- |
 | **Два тумблера** | Zapret и Telegram-прокси с честным статусом процессов и индикацией в трее. |
-| **Фоновый запуск** | Стратегии `.bat` разбираются на аргументы, `winws.exe` стартует скрыто. Никаких окон `cmd`. |
+| **Фоновый запуск** | Стратегии `.bat` разбираются на аргументы, `winws2.exe` (zapret 2.0+) или `winws.exe` (1.x) стартует скрыто. Никаких окон `cmd`. |
 | **Установка в один клик** | Оба компонента скачиваются из официальных релизов Flowseal и распаковываются в данные приложения. |
 | **Автообновления** | Тихая проверка GitHub при запуске (можно отключить). Новая версия «Обхода» скачивается и устанавливается сама; компоненты Flowseal обновляются отдельно с сохранением настроек. |
 | **Game Filter** | Как в `service.bat`: выкл / TCP / UDP / TCP+UDP и свои диапазоны портов. |
@@ -72,7 +72,7 @@
 
 Готовый установщик лежит в **[GitHub Releases](https://github.com/aenesmeiyo/obhod/releases/latest)**:
 
-**[⬇ Obhod-Setup-1.0.4.exe](https://github.com/aenesmeiyo/obhod/releases/latest)**
+**[⬇ Obhod-Setup-1.0.5.exe](https://github.com/aenesmeiyo/obhod/releases/latest)**
 
 Папка [`releases/`](releases/) в репозитории содержит заметки к релизам и контрольные суммы.
 Сам `.exe` намеренно не коммитится в git: установщик весит ~116 МБ, а GitHub не принимает файлы
@@ -138,10 +138,11 @@
 **сломала**. Лучшая — не та, где просто больше «зелёных», а та, что реально снимает блокировки и
 ничего не ломает. Лидер после отбора проверяется ещё раз.
 
-Стратегии можно гонять параллельно: приложение поднимает до трёх `winws.exe` с разными
-стратегиями, и каждый видит только свои соединения — полный фильтр `--wf-raw` по исходным портам и
-IP проверяемых хостов. Официально zapret разрешает несколько процессов, если фильтры не
-пересекаются ([docs/windows.md](https://github.com/bol-van/zapret/blob/master/docs/windows.md)).
+Стратегии можно гонять параллельно: приложение поднимает до трёх `winws2.exe` (или `winws.exe` в
+старых версиях) с разными стратегиями, и каждый видит только свои соединения — полный фильтр
+`--wf-raw` по исходным портам и IP проверяемых хостов. Официально zapret разрешает несколько
+процессов, если фильтры не пересекаются
+([docs/manual.md](https://github.com/bol-van/zapret2/blob/master/docs/manual.md)).
 Если полоса не запускается, стратегия автоматически проверяется отдельно. Режим отключается в
 настройках.
 
@@ -194,7 +195,7 @@ pnpm dist       # установщик в release/
 
 ```
 src/main/              Electron main: менеджеры, IPC, загрузки, обновления
-  zapret/              парсер стратегий, запуск winws, настройки, тесты
+  zapret/              парсер стратегий, запуск winws/winws2, настройки, тесты
   tgws/                установка и запуск TG WS Proxy
 src/preload/           typed contextBridge API
 src/renderer/          React-интерфейс и стили

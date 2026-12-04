@@ -6,7 +6,7 @@ import { ensureDir, logsDir, zapretBinDir, zapretDir } from '../paths'
 import { getState } from '../store'
 import { logger } from '../logger'
 import { events } from '../events'
-import { isElevated, killImage, killProcess, listProcesses, run, sleep } from '../proc'
+import { isElevated, killImage, killProcess, listProcesses, run, sleep, type ProcessEntry } from '../proc'
 import { parseStrategy } from './strategy'
 import { readGameFilter } from './settings'
 import {
@@ -83,7 +83,7 @@ export class Tester {
 
     this.testing = true
     this.cancelled = false
-    const wasRunning = this.zapret.isRunning || (await listProcesses('winws.exe')).length > 0
+    const wasRunning = this.zapret.isRunning || (await this.listBypassProcesses()).length > 0
     const previousStrategy = getState().zapret.strategy
     const parallelSetting = getState().ui.parallelTest && strategies.length > 1
     let lanes = parallelSetting ? Math.min(LANE_COUNT, strategies.length) : 1
@@ -331,7 +331,7 @@ export class Tester {
 
     if (lanes.length === 0) return { results, failed }
 
-    const alive = new Set((await listProcesses('winws.exe')).map((process) => process.pid))
+    const alive = new Set((await this.listBypassProcesses()).map((process) => process.pid))
     const active = lanes.filter((lane) => alive.has(lane.pid))
     for (const lane of lanes) {
       if (!active.includes(lane)) {
@@ -349,7 +349,7 @@ export class Tester {
         runMatrix(jobs, { addresses, portFor: () => this.nextPort(lane) }, () => this.cancelled)
       )
     )
-    const aliveAfter = new Set((await listProcesses('winws.exe')).map((process) => process.pid))
+    const aliveAfter = new Set((await this.listBypassProcesses()).map((process) => process.pid))
     for (let index = 0; index < active.length; index += 1) {
       const lane = active[index]
       if (!aliveAfter.has(lane.pid)) {
@@ -379,7 +379,7 @@ export class Tester {
     if (!pid) {
       return buildResult(item.file, item.label, [], baseline, {
         started: false,
-        error: 'winws.exe не запустился'
+        error: `${this.zapret.binaryName} не запустился`
       })
     }
     await sleep(100)
@@ -493,6 +493,12 @@ export class Tester {
     return lane.base + (index % LANE_SPAN)
   }
 
+  private async listBypassProcesses(): Promise<ProcessEntry[]> {
+    const names = new Set([this.zapret.binaryName, 'winws2.exe', 'winws.exe'])
+    const lists = await Promise.all(Array.from(names, (name) => listProcesses(name)))
+    return lists.flat()
+  }
+
   private async startWinws(args: string[]): Promise<number | null> {
     ensureDir(logsDir())
     let logFd: number | null = null
@@ -501,7 +507,8 @@ export class Tester {
     } catch {
       logFd = null
     }
-    const child = spawn(join(zapretBinDir(), 'winws.exe'), args, {
+    const binary = this.zapret.binaryName
+    const child = spawn(join(zapretBinDir(), binary), args, {
       cwd: zapretBinDir(),
       windowsHide: true,
       detached: true,
@@ -511,7 +518,7 @@ export class Tester {
     if (logFd !== null) closeSync(logFd)
     this.currentChildPid = child.pid ?? null
     child.on('error', (error) => {
-      logger.warn(`Тест: не удалось запустить winws.exe: ${String(error)}`)
+      logger.warn(`Тест: не удалось запустить ${binary}: ${String(error)}`)
     })
     child.unref()
 
@@ -520,9 +527,9 @@ export class Tester {
 
     const deadline = Date.now() + START_TIMEOUT_MS
     while (Date.now() < deadline) {
-      if ((await listProcesses('winws.exe')).some((process) => process.pid === pid)) {
+      if ((await this.listBypassProcesses()).some((process) => process.pid === pid)) {
         await sleep(WARMUP_MS)
-        const alive = (await listProcesses('winws.exe')).some((process) => process.pid === pid)
+        const alive = (await this.listBypassProcesses()).some((process) => process.pid === pid)
         return alive ? pid : null
       }
       await sleep(150)
@@ -531,9 +538,9 @@ export class Tester {
   }
 
   private async cleanupWinws(): Promise<void> {
-    const pids = (await listProcesses('winws.exe')).map((process) => process.pid)
+    const pids = (await this.listBypassProcesses()).map((process) => process.pid)
     for (const pid of pids) await killProcess(pid)
-    await killImage('winws.exe')
+    for (const name of ['winws2.exe', 'winws.exe']) await killImage(name)
     await sleep(300)
   }
 

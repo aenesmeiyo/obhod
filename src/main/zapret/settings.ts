@@ -13,7 +13,7 @@ export const ZAPRET_UPDATE_URL =
   'https://raw.githubusercontent.com/Flowseal/zapret-discord-youtube/main/.service/ipset-service.txt'
 
 /**
- * service.bat creates these on every strategy launch. winws.exe refuses to
+ * service.bat creates these on every strategy launch. winws/winws2 refuses to
  * start when a hostlist path is missing, so the app must create them too.
  */
 export function ensureUserLists(rootDir: string): void {

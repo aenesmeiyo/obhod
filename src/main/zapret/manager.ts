@@ -34,7 +34,7 @@ import {
   sleep,
   waitFor
 } from '../proc'
-import { listStrategies, parseStrategy, type ParsedStrategy } from './strategy'
+import { detectZapretBinary, listStrategies, parseStrategy, ZAPRET_BINARIES, type ParsedStrategy } from './strategy'
 import {
   ensureUserLists,
   installIpsetContent,
@@ -44,7 +44,7 @@ import {
   writeGameFilter
 } from './settings'
 
-const ZAPRET_PROCESS = 'winws.exe'
+const ZAPRET_PROCESSES = ZAPRET_BINARIES
 const IPSET_URL =
   'https://raw.githubusercontent.com/Flowseal/zapret-discord-youtube/main/.service/ipset-service.txt'
 const USER_FILES = [
@@ -52,7 +52,8 @@ const USER_FILES = [
   'lists/list-exclude-user.txt',
   'lists/ipset-exclude-user.txt',
   'lists/ipset-all.txt',
-  'lists/ipset-all.txt.backup'
+  'lists/ipset-all.txt.backup',
+  'utils/youtube_ws.enabled'
 ]
 
 function readLocalVersion(rootDir: string): string | null {
@@ -114,8 +115,21 @@ export class ZapretManager {
     return zapretDir()
   }
 
+  /** winws2.exe on zapret 2.0.0+, winws.exe on 1.x. */
+  get binaryName(): string {
+    return detectZapretBinary(zapretBinDir()) ?? ZAPRET_PROCESSES[0]
+  }
+
+  private async findRunningPid(): Promise<number | null> {
+    for (const name of ZAPRET_PROCESSES) {
+      const pid = await findProcessPid(name)
+      if (pid !== null) return pid
+    }
+    return null
+  }
+
   isInstalled(): boolean {
-    return existsSync(join(zapretDir(), 'service.bat')) && existsSync(join(zapretBinDir(), 'winws.exe'))
+    return existsSync(join(zapretDir(), 'service.bat')) && detectZapretBinary(zapretBinDir()) !== null
   }
 
   syncVersion(): void {
@@ -140,7 +154,7 @@ export class ZapretManager {
     if (this.pollBusy) return
     this.pollBusy = true
     try {
-      const pid = await findProcessPid(ZAPRET_PROCESS)
+      const pid = await this.findRunningPid()
       const running = pid !== null
       if (running !== this.running || pid !== this.pid) {
         this.running = running
@@ -223,6 +237,7 @@ export class ZapretManager {
     const file = this.resolveStrategy(strategy ?? getState().zapret.strategy)
     ensureUserLists(zapretDir())
     const parsed = this.parse(file)
+    const binary = this.binaryName
     await this.stop(true)
 
     const winwsLog = join(logsDir(), 'winws.log')
@@ -233,7 +248,7 @@ export class ZapretManager {
     } catch {
       logFd = null
     }
-    const child = spawn(join(zapretBinDir(), 'winws.exe'), parsed.args, {
+    const child = spawn(join(zapretBinDir(), binary), parsed.args, {
       cwd: zapretBinDir(),
       windowsHide: true,
       detached: true,
@@ -243,25 +258,25 @@ export class ZapretManager {
     if (logFd !== null) closeSync(logFd)
     this.child = child
     child.on('error', (error) => {
-      logger.error(`Не удалось запустить winws.exe: ${String(error)}`)
+      logger.error(`Не удалось запустить ${binary}: ${String(error)}`)
     })
     child.on('exit', (code) => {
       if (this.pid === child.pid && (this.running || this.busy)) {
-        logger.warn(`winws.exe завершился с кодом ${code ?? '?'}`)
+        logger.warn(`${binary} завершился с кодом ${code ?? '?'}`)
       }
     })
     child.unref()
 
     const started = await waitFor(async () => {
-      const pid = await findProcessPid(ZAPRET_PROCESS)
+      const pid = await findProcessPid(binary)
       return pid ?? false
     }, 3500, 250)
 
     if (!started) {
-      await killImage(ZAPRET_PROCESS)
+      await killImage(binary)
       const details = this.readZapretLogTail()
       throw new Error(
-        `winws.exe не запустился.${details ? `\n${details}` : ' Проверьте права администратора и антивирус.'}`
+        `${binary} не запустился.${details ? `\n${details}` : ' Проверьте права администратора и антивирус.'}`
       )
     }
 
@@ -288,12 +303,13 @@ export class ZapretManager {
   }
 
   async stop(silent = false): Promise<void> {
-    const pid = this.pid ?? (await findProcessPid(ZAPRET_PROCESS))
+    const pid = this.pid ?? (await this.findRunningPid())
     if (pid) {
       await killProcess(pid)
       await sleep(250)
-      const still = await findProcessPid(ZAPRET_PROCESS)
-      if (still) await killImage(ZAPRET_PROCESS)
+      if ((await this.findRunningPid()) !== null) {
+        for (const name of ZAPRET_PROCESSES) await killImage(name)
+      }
     }
     this.pid = null
     this.running = false
@@ -443,8 +459,8 @@ export class ZapretManager {
           break
         }
       }
-      if (!existsSync(join(root, 'service.bat')) || !existsSync(join(root, 'bin', 'winws.exe'))) {
-        throw new Error('Архив повреждён: не найдены service.bat и bin/winws.exe')
+      if (!existsSync(join(root, 'service.bat')) || !detectZapretBinary(join(root, 'bin'))) {
+        throw new Error('Архив повреждён: не найдены service.bat и bin/winws2.exe (или bin/winws.exe)')
       }
 
       const preservedFilter = existsSync(join(zapretDir(), 'utils', 'game_filter.enabled'))
@@ -564,7 +580,7 @@ export class ZapretManager {
 
     const windivert = await run('sc.exe', ['query', 'WinDivert'])
     if (/RUNNING|STOP_PENDING/i.test(windivert.stdout) && !this.running) {
-      add('warn', 'Служба WinDivert активна, но winws не запущен', 'Перезапустите обход или ПК')
+      add('warn', 'Служба WinDivert активна, но обход не запущен', 'Перезапустите обход или ПК')
     } else {
       add('ok', 'WinDivert в норме')
     }
