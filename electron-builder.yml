@@ -27,9 +27,9 @@ win:
       arch:
         - x64
   icon: build/icon.ico
-  # The app must start for every user, even when UAC is disabled or the account
-  # is not an administrator. Elevation is requested only when Zapret needs it.
-  requestedExecutionLevel: asInvoker
+  # Zapret needs administrator rights, so the installed app always starts
+  # elevated. Windows shows the UAC prompt on a normal shortcut launch.
+  requestedExecutionLevel: requireAdministrator
   artifactName: Obhod-Setup-${version}.exe
 nsis:
   # One click: no install-mode or directory questions. Per-machine: the app is

@@ -36,6 +36,8 @@ const startHidden = process.argv.includes('--hidden')
 let mainWindow: BrowserWindow | null = null
 let tray: Tray | null = null
 let quitting = false
+let shutdownStarted = false
+let shutdownComplete = false
 
 function resourcePath(name: string): string {
   return app.isPackaged
@@ -86,6 +88,31 @@ function hideWindow(): void {
 function quitApp(): void {
   quitting = true
   app.quit()
+}
+
+async function shutdownServices(): Promise<void> {
+  logger.info('Завершение работы: останавливаем Zapret и TG WS Proxy')
+  tray?.destroy()
+  tray = null
+  const testStopped = tester.shutdown()
+  zapret.dispose()
+  tgws.dispose()
+  updates.dispose()
+
+  const results = await Promise.allSettled([
+    (async () => {
+      await testStopped
+      await zapret.stop(true)
+    })(),
+    tgws.stop()
+  ])
+  const labels = ['Zapret', 'TG WS Proxy']
+  results.forEach((result, index) => {
+    if (result.status === 'rejected') {
+      logger.warn(`Не удалось остановить ${labels[index]} при выходе: ${describeError(result.reason)}`)
+    }
+  })
+  logger.info('Завершение работы: сервисы остановлены')
 }
 
 function trayIcon(): Electron.NativeImage {
@@ -363,13 +390,20 @@ if (!gotLock) {
     })
   })
 
-  app.on('before-quit', () => {
+  app.on('before-quit', (event) => {
     quitting = true
-    zapret.dispose()
-    tgws.dispose()
-    updates.dispose()
-    tray?.destroy()
-    tray = null
+    if (shutdownComplete) return
+    event.preventDefault()
+    if (shutdownStarted) return
+    shutdownStarted = true
+    void shutdownServices()
+      .catch((error) => {
+        logger.error(`Ошибка при завершении работы: ${describeError(error)}`)
+      })
+      .finally(() => {
+        shutdownComplete = true
+        app.quit()
+      })
   })
 
   app.on('window-all-closed', () => {

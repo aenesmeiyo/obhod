@@ -59,6 +59,8 @@ export class Tester {
   private laneBase = LANE_BASES[0]
   private laneBases: number[] = []
   private laneCursors: number[] = []
+  private activeRun: Promise<void> | null = null
+  private halting = false
 
   constructor(private readonly zapret: ZapretManager) {}
 
@@ -73,10 +75,35 @@ export class Tester {
     }
   }
 
+  /** Stops the test and waits for its process/IP-list cleanup before app exit. */
+  async shutdown(): Promise<void> {
+    this.halting = true
+    this.cancel()
+    const active = this.activeRun
+    if (!active) return
+    try {
+      await active
+    } catch {
+      /* the run reports its own error */
+    }
+  }
+
   async run(): Promise<void> {
     if (this.testing) throw new Error('Тест уже идёт')
+    const task = this.runInternal()
+    this.activeRun = task
+    try {
+      await task
+    } finally {
+      if (this.activeRun === task) this.activeRun = null
+    }
+  }
+
+  private async runInternal(): Promise<void> {
+    if (this.halting) return
     if (!this.zapret.isInstalled()) throw new Error('Zapret не установлен')
     if (!(await isElevated())) throw new Error('Для теста нужны права администратора')
+    if (this.halting) return
 
     const strategies = this.zapret.getStrategies(true).filter((item) => item.valid)
     if (strategies.length === 0) throw new Error('Не найдено ни одной рабочей стратегии')
@@ -237,7 +264,7 @@ export class Tester {
       await this.cleanupWinws()
       this.currentChildPid = null
       this.testing = false
-      if (wasRunning) {
+      if (wasRunning && !this.halting) {
         try {
           await this.zapret.start(previousStrategy)
         } catch (error) {

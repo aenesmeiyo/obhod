@@ -3,6 +3,16 @@
 Все заметные изменения проекта. Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версии — [SemVer](https://semver.org/lang/ru/).
 
+## [1.0.6] — 2026-12-15
+
+### Изменено
+
+- При полном выходе из приложения, в том числе через меню трея, Zapret и TG WS Proxy
+  теперь останавливаются.
+- Установленная версия теперь всегда запускается от имени администратора: ярлык сразу открывает
+  приложение с повышенными правами, Windows показывает обычный запрос UAC. Автозапуск через
+  Планировщик задач сохраняет запуск с `HIGHEST` без запроса прав при входе в Windows.
+
 ## [1.0.5] — 2026-12-04
 
 ### Добавлено
@@ -101,6 +111,7 @@
 - Тёмный Liquid Glass-интерфейс на glisse.
 - GitHub Actions для сборки установщика и публикации релизов.
 
+[1.0.6]: https://github.com/aenesmeiyo/obhod/releases/tag/v1.0.6
 [1.0.5]: https://github.com/aenesmeiyo/obhod/releases/tag/v1.0.5
 [1.0.4]: https://github.com/aenesmeiyo/obhod/releases/tag/v1.0.4
 [1.0.3]: https://github.com/aenesmeiyo/obhod/releases/tag/v1.0.3
